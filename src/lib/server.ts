@@ -7,8 +7,9 @@ import * as t from "@/db/schema";
 import { ensureSeed, getSetting, setSetting, LIBRARY_DEFAULTS, PRINTING_DEFAULTS, BACKUP_DEFAULTS } from "@/lib/seed";
 import { DEFAULT_PRICING, calcPrice, type PricingConfig } from "@/lib/pricing";
 
-export const PDF_DIR = path.join(process.cwd(), ".data", "pdfs");
-export const BACKUP_DIR = path.join(process.cwd(), ".data", "backups");
+const DATA_BASE = process.env.ALG_DATA_DIR || path.join(process.cwd(), ".data");
+export const PDF_DIR = path.join(DATA_BASE, "pdfs");
+export const BACKUP_DIR = path.join(DATA_BASE, "backups");
 
 export const num = (v: unknown) => {
   const n = Number(v);

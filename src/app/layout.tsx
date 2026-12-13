@@ -22,6 +22,17 @@ export const metadata: Metadata = {
   title: "ALG-BOOKS — نظام إدارة المكتبة والمطبعة",
   description:
     "نظام احترافي لإدارة الكتب والمذكرات وملفات PDF والتقطيع والطباعة وطلبات الطلاب وتكاليف المواد والمبيعات — م/ وائل الجمال 01222355769",
+  applicationName: "ALG - BOOKS",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "16x32x48" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    shortcut: ["/favicon.ico"],
+  },
 };
 
 export const viewport: Viewport = {

@@ -1,10 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Save, DatabaseBackup, ShieldCheck, Download, Moon, Sun, Phone, User } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Save, DatabaseBackup, ShieldCheck, Download, Moon, Sun, Phone, User, RefreshCw, ExternalLink, Sparkles, Info, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 import { useApp, egp, dateAr, relTime } from "@/lib/store";
 import { Band, Badge, Spinner, Field } from "@/components/ui";
 import { calcPrice, DEFAULT_PRICING, type PricingConfig } from "@/lib/pricing";
+import { APP_VERSION, APP_NAME, RELEASES_URL } from "@/lib/version";
+
+type UpdateState =
+  | { status: "idle" }
+  | { status: "checking" }
+  | { status: "available"; latestVersion: string; releaseName: string; body: string; htmlUrl: string; downloadUrl?: string | null }
+  | { status: "upToDate"; latestVersion: string }
+  | { status: "error"; message: string };
 
 export default function SettingsPage() {
   const { data, loading, action, refresh, toast, theme, toggleTheme } = useApp();
@@ -13,13 +21,106 @@ export default function SettingsPage() {
   const [backups, setBackups] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [sample, setSample] = useState(120);
+  const [update, setUpdate] = useState<UpdateState>({ status: "idle" });
+  const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
+  const [isDesktop, setIsDesktop] = useState(() => typeof window !== "undefined" && !!(window as any).algDesktop);
+  const [runAtStartup, setRunAtStartup] = useState<boolean | null>(null);
+  const desktopRef = useRef<any>(null);
 
+  // Detect desktop bridge (WebView2 host injects window.algDesktop)
   useEffect(() => {
-    if (data && !lib) {
-      setLib({ ...data.library });
-      setPricing({ ...DEFAULT_PRICING, ...data.pricing });
+    const w = window as any;
+    const attach = () => {
+      const bridge = w.algDesktop;
+      if (!bridge) return false;
+      desktopRef.current = bridge;
+      const off = bridge.onMessage?.((msg: any) => {
+        if (!msg || typeof msg !== "object") return;
+        if (msg.type === "version" && typeof msg.version === "string") {
+          setDesktopVersion(msg.version);
+        }
+        if (msg.type === "updateStatus") {
+          if (msg.status === "checking") setUpdate({ status: "checking" });
+          else if (msg.status === "available") {
+            setUpdate({
+              status: "available",
+              latestVersion: msg.latestVersion || "",
+              releaseName: msg.releaseName || "",
+              body: msg.body || "",
+              htmlUrl: msg.url || RELEASES_URL,
+              downloadUrl: msg.downloadUrl || null,
+            });
+          } else if (msg.status === "none") {
+            setUpdate({ status: "upToDate", latestVersion: msg.latestVersion || APP_VERSION });
+          } else if (msg.status === "error") {
+            setUpdate({ status: "error", message: msg.message || "تعذّر التحقق من التحديثات" });
+          }
+        }
+        if (msg.type === "runAtStartup" && typeof msg.value === "boolean") {
+          setRunAtStartup(msg.value);
+        }
+      });
+      try { bridge.getVersion?.(); } catch {}
+      try { bridge.getRunAtStartup?.(); } catch {}
+      return () => { try { off?.(); } catch {} };
+    };
+
+    // bridge may be injected before or after hydration
+    const cleanup = attach();
+    if (cleanup) return cleanup;
+    const t = window.setInterval(() => {
+      const c = attach();
+      if (c) {
+        window.clearInterval(t);
+        setIsDesktop(true);
+      }
+    }, 500);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const checkForUpdates = async () => {
+    // If running inside desktop host, delegate to native updater (which shows native dialog)
+    const bridge = desktopRef.current || (window as any).algDesktop;
+    if (bridge?.checkForUpdates) {
+      setUpdate({ status: "checking" });
+      try { bridge.checkForUpdates(); } catch {
+        // fall through to web check
+      }
+      // The native side will push status messages back; also do a web check as fallback display after a moment
+      return;
     }
-  }, [data, lib]);
+
+    setUpdate({ status: "checking" });
+    try {
+      const res = await fetch("/api/update", { cache: "no-store" });
+      const json = await res.json();
+      if (!json.ok) {
+        setUpdate({ status: "error", message: json.error || "تعذّر التحقق من التحديثات" });
+        return;
+      }
+      if (json.updateAvailable) {
+        setUpdate({
+          status: "available",
+          latestVersion: json.latestVersion,
+          releaseName: json.releaseName || json.tagName,
+          body: json.body || "",
+          htmlUrl: json.htmlUrl || RELEASES_URL,
+          downloadUrl: json.downloadUrl || null,
+        });
+      } else {
+        setUpdate({ status: "upToDate", latestVersion: json.latestVersion || APP_VERSION });
+      }
+    } catch (e) {
+      setUpdate({ status: "error", message: e instanceof Error ? e.message : "تعذّر الاتصال بالخادم" });
+    }
+  };
+
+  const [prevData, setPrevData] = useState<any>(null);
+  if (data && data !== prevData) {
+    setPrevData(data);
+    if (!lib) setLib({ ...data.library });
+    if (!pricing) setPricing({ ...DEFAULT_PRICING, ...data.pricing });
+  }
 
   const loadBackups = async () => {
     try {
@@ -32,7 +133,17 @@ export default function SettingsPage() {
   };
 
   useEffect(() => {
-    loadBackups();
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/backup", { cache: "no-store" });
+        const json = await res.json();
+        if (!cancelled) setBackups(json.backups ?? []);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   if (loading || !lib || !pricing) return <Spinner label="جارٍ تحميل الإعدادات…" />;
@@ -265,7 +376,139 @@ export default function SettingsPage() {
       {/* backup column */}
       <div className="flex flex-col gap-4">
         <section className="card overflow-hidden">
-          <Band idx="١١" title="النسخ الاحتياطي" sub="BACKUP & RESTORE" />
+          <Band idx="١١" title="حول البرنامج والتحديثات" sub="ABOUT & UPDATES" />
+          <div className="p-4 flex flex-col gap-3">
+            <div className="flex items-center gap-3">
+              <div className="h-12 w-12 rounded-[10px] flex items-center justify-center shrink-0" style={{ background: "linear-gradient(135deg,#1A2540,#0B1120)", border: "1px solid #334155" }}>
+                <svg width="34" height="34" viewBox="0 0 512 512" fill="none" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="ab-g1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#7DD3FC"/><stop offset="100%" stopColor="#38BDF8"/></linearGradient>
+                    <linearGradient id="ab-g2" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#38BDF8"/><stop offset="100%" stopColor="#6366F1"/></linearGradient>
+                    <linearGradient id="ab-g3" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stopColor="#6366F1"/><stop offset="100%" stopColor="#818CF8"/></linearGradient>
+                  </defs>
+                  <path d="M256 356 L256 228 C228 214 182 206 132 214 C122 216 114 224 114 234 L114 348 C114 358 122 366 132 364 C182 356 228 364 256 378 Z" fill="#2A3A52" stroke="#475569" strokeWidth="2"/>
+                  <path d="M256 356 L256 228 C284 214 330 206 380 214 C390 216 398 224 398 234 L398 348 C398 358 390 366 380 364 C330 356 284 364 256 378 Z" fill="#344766" stroke="#5B6F8A" strokeWidth="2"/>
+                  <path d="M256 228 L256 378" stroke="#64748B" strokeWidth="2.5" strokeLinecap="round"/>
+                  <path d="M318 188 L382 142 C390 136 402 138 408 146 L438 196 C444 206 440 218 430 222 L362 252 C350 256 338 250 334 238 Z" fill="url(#ab-g3)" opacity="0.55"/>
+                  <path d="M286 228 L356 168 C364 160 378 160 386 168 L426 224 C432 234 428 248 418 254 L344 292 C332 296 318 290 312 278 Z" fill="url(#ab-g2)" opacity="0.8"/>
+                  <path d="M252 262 L330 192 C340 182 356 182 366 192 L414 252 C422 264 418 280 406 286 L322 330 C308 336 292 328 284 314 Z" fill="url(#ab-g1)"/>
+                  <path d="M292 258 L362 200" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" opacity="0.85"/>
+                  <path d="M304 278 L368 224" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.6"/>
+                </svg>
+              </div>
+              <div className="min-w-0">
+                <div className="text-[15px] font-extrabold" style={{ color: "var(--text)" }}>{APP_NAME}</div>
+                <div className="text-[11.5px]" style={{ color: "var(--muted)" }}>نظام إدارة المكتبة والمطبعة</div>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="mono text-[11px] px-1.5 py-0.5 rounded-[2px]" style={{ background: "rgba(59,130,246,.14)", color: "#93C5FD", border: "1px solid rgba(59,130,246,.35)" }}>
+                    v{desktopVersion || APP_VERSION}
+                  </span>
+                  {isDesktop ? (
+                    <span className="stamp" style={{ color: "var(--green)" }}>DESKTOP</span>
+                  ) : (
+                    <span className="stamp">WEB</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-[3px]" style={{ background: "var(--card-2)", border: "1px solid var(--line)" }}>
+              <div className="flex items-center gap-2 mb-2">
+                <Sparkles size={14} style={{ color: "var(--accent)" }} />
+                <span className="text-[12.5px] font-extrabold">التحديثات</span>
+                <span className="ms-auto stamp">GITHUB RELEASES</span>
+              </div>
+
+              {update.status === "idle" ? (
+                <p className="text-[11.5px]" style={{ color: "var(--muted)" }}>
+                  اضغط &quot;التحقق من التحديثات&quot; لمعرفة ما إذا كان هناك إصدار أحدث متاح.
+                </p>
+              ) : null}
+
+              {update.status === "checking" ? (
+                <div className="flex items-center gap-2 text-[12.5px]" style={{ color: "#93C5FD" }}>
+                  <Loader2 size={14} className="animate-spin" />
+                  جارٍ التحقق من التحديثات...
+                </div>
+              ) : null}
+
+              {update.status === "upToDate" ? (
+                <div className="flex items-center gap-2 text-[12.5px]" style={{ color: "var(--green)" }}>
+                  <CheckCircle2 size={14} />
+                  أنت تستخدم أحدث إصدار (v{update.latestVersion}).
+                </div>
+              ) : null}
+
+              {update.status === "error" ? (
+                <div className="flex items-start gap-2 text-[12.5px]" style={{ color: "#FCA5A5" }}>
+                  <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                  <span>تعذّر التحقق من التحديثات. {update.message}</span>
+                </div>
+              ) : null}
+
+              {update.status === "available" ? (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center gap-2 text-[12.5px]" style={{ color: "var(--green)" }}>
+                    <Sparkles size={14} />
+                    <span className="font-bold">يتوفر تحديث جديد: v{update.latestVersion}</span>
+                  </div>
+                  {update.releaseName ? (
+                    <div className="text-[11.5px] font-bold" style={{ color: "var(--text)" }}>{update.releaseName}</div>
+                  ) : null}
+                  {update.body ? (
+                    <div className="text-[11px] whitespace-pre-wrap leading-relaxed max-h-28 overflow-auto p-2 rounded-[3px]" style={{ background: "rgba(0,0,0,.18)", color: "var(--muted)", border: "1px solid var(--line)" }}>
+                      {update.body.slice(0, 800)}
+                    </div>
+                  ) : null}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {update.downloadUrl ? (
+                      <a className="btn btn-accent btn-sm" href={update.downloadUrl} target="_blank" rel="noreferrer">
+                        <Download size={13} /> تنزيل التحديث
+                      </a>
+                    ) : null}
+                    <a className="btn btn-ghost btn-sm" href={update.htmlUrl} target="_blank" rel="noreferrer">
+                      <ExternalLink size={13} /> صفحة الإصدار
+                    </a>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button className="btn btn-primary" onClick={checkForUpdates} disabled={update.status === "checking"}>
+                {update.status === "checking" ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                {update.status === "checking" ? "جارٍ التحقق..." : "التحقق من التحديثات"}
+              </button>
+              <a className="btn" href={RELEASES_URL} target="_blank" rel="noreferrer">
+                <ExternalLink size={14} /> صفحة الإصدارات
+              </a>
+            </div>
+
+            {isDesktop ? (
+              <label className="flex items-center gap-2.5 text-[12.5px] cursor-pointer select-none p-2.5 rounded-[3px]" style={{ background: "rgba(255,255,255,.03)", border: "1px solid var(--line)" }}>
+                <input
+                  type="checkbox"
+                  checked={!!runAtStartup}
+                  onChange={(e) => {
+                    const bridge = desktopRef.current || (window as any).algDesktop;
+                    bridge?.setRunAtStartup?.(e.target.checked);
+                    setRunAtStartup(e.target.checked);
+                  }}
+                  style={{ width: 16, height: 16, accentColor: "var(--primary)" }}
+                />
+                <span>تشغيل ALG - BOOKS تلقائياً مع بدء تشغيل Windows</span>
+              </label>
+            ) : null}
+
+            <p className="text-[11px] leading-relaxed" style={{ color: "var(--muted)" }}>
+              <Info size={11} className="inline ms-1" style={{ verticalAlign: "-2px" }} />
+              في نسخة سطح المكتب (Windows) يتم فحص التحديثات تلقائياً عند التشغيل، ويمكنك تحميل التحديث وتثبيته بضغطة واحدة.
+            </p>
+          </div>
+        </section>
+
+        <section className="card overflow-hidden">
+          <Band idx="١٢" title="النسخ الاحتياطي" sub="BACKUP & RESTORE" />
           <div className="p-4 flex flex-col gap-3">
             <div className="p-3 rounded-[3px]" style={{ background: "rgba(59,130,246,.09)", border: "1px solid rgba(59,130,246,.3)" }}>
               <div className="flex items-center gap-2">
@@ -312,7 +555,7 @@ export default function SettingsPage() {
         </section>
 
         <section className="card overflow-hidden">
-          <Band idx="١٢" title="البنية والأمان" sub="ARCHITECTURE" />
+          <Band idx="١٣" title="البنية والأمان" sub="ARCHITECTURE" />
           <div className="p-4 text-[12.5px] leading-relaxed flex flex-col gap-2" style={{ color: "var(--muted)" }}>
             <p>
               <strong style={{ color: "var(--text)" }}>وضع الحاسوب الواحد:</strong> قاعدة بيانات محلية (SQLite/PostgreSQL) مع معاملات ومفاتيح أساسية وفهارس وعلاقات مرجعية.
