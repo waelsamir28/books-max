@@ -345,6 +345,7 @@ jobs:
               -Subject "CN=ALG - BOOKS (Self-Signed), O=M. Wael Elgamal, C=EG" `
               -CertStoreLocation "Cert:\CurrentUser\My" `
               -KeyExportPolicy Exportable `
+              -KeySpec Signature `
               -KeyLength 2048 `
               -KeyAlgorithm RSA `
               -HashAlgorithm SHA256 `
@@ -362,6 +363,8 @@ jobs:
           echo "self_signed=$isSelfSigned" >> $env:GITHUB_OUTPUT
 
       - name: Sign application executable
+        id: sign_exe
+        continue-on-error: true
         run: |
           $ErrorActionPreference = "Continue"
           $PSNativeCommandUseErrorActionPreference = $false
@@ -430,6 +433,8 @@ jobs:
           Write-Host "Installer created: dist/${{ env.SETUP_NAME }} ($([math]::Round($size/1MB,2)) MB)"
 
       - name: Sign installer
+        id: sign_installer
+        continue-on-error: true
         run: |
           $ErrorActionPreference = "Continue"
           $PSNativeCommandUseErrorActionPreference = $false
