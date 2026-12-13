@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="57" viewBox="0 0 150 57">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A2744"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="g2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+  </defs>
+  <rect width="150" height="57" fill="url(#bg)"/>
+  <g transform="translate(8,8) scale(0.080078)">
+    <rect x="24" y="24" width="464" height="464" rx="108" fill="#111B2E" stroke="#334155" stroke-width="5"/>
+    <path d="M256 356 L256 228 C228 214 182 206 132 214 C122 216 114 224 114 234 L114 348 C114 358 122 366 132 364 C182 356 228 364 256 378 Z" fill="#2A3A52" stroke="#475569" stroke-width="2"/>
+    <path d="M256 356 L256 228 C284 214 330 206 380 214 C390 216 398 224 398 234 L398 348 C398 358 390 366 380 364 C330 356 284 364 256 378 Z" fill="#344766" stroke="#5B6F8A" stroke-width="2"/>
+    <path d="M256 228 L256 378" stroke="#64748B" stroke-width="3"/>
+    <path d="M286 228 L356 168 C364 160 378 160 386 168 L426 224 C432 234 428 248 418 254 L344 292 C332 296 318 290 312 278 Z" fill="url(#g2)" opacity="0.85"/>
+    <path d="M252 262 L330 192 C340 182 356 182 366 192 L414 252 C422 264 418 280 406 286 L322 330 C308 336 292 328 284 314 Z" fill="#38BDF8"/>
+    <path d="M292 258 L362 200" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" opacity="0.85"/>
+  </g>
+  <text x="58" y="28" font-family="DejaVu Sans, Arial Black, sans-serif" font-size="18" font-weight="700" fill="#F1F5F9" letter-spacing="1">ALG</text>
+  <text x="58" y="42" font-family="DejaVu Sans, Arial, sans-serif" font-size="9" font-weight="700" fill="#38BDF8" letter-spacing="3">BOOKS</text>
+  <rect x="110" y="18" width="1" height="24" fill="#334155"/>
+  <text x="116" y="30" font-family="DejaVu Sans, Arial, sans-serif" font-size="5.5" fill="#94A3B8">Setup</text>
+  <text x="116" y="39" font-family="DejaVu Sans, Arial, sans-serif" font-size="5.5" fill="#64748B">Wizard</text>
+</svg>

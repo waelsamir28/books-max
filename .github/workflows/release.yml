@@ -1,0 +1,558 @@
+name: Build & Release ALG - BOOKS (Windows)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number (e.g. 1.0.0). Used when running manually."
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish a GitHub Release (true/false)"
+        required: false
+        default: "true"
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_VERSION: "8.0.x"
+  NODE_VERSION: "20"
+  # Pinned Node.js runtime bundled with the desktop app (portable)
+  BUNDLED_NODE_VERSION: "20.18.1"
+  APP_NAME: "ALG - BOOKS"
+  SETUP_NAME: "ALG-BOOKS-Setup.exe"
+
+jobs:
+  build-release:
+    name: Build, Sign & Release (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: meta
+        run: |
+          $ref = "${{ github.ref }}"
+          $inputVersion = "${{ github.event.inputs.version }}"
+          if ($ref -like "refs/tags/v*") {
+            $version = $ref.Substring("refs/tags/v".Length)
+            $tag = $ref.Substring("refs/tags/".Length)
+          } elseif (-not [string]::IsNullOrWhiteSpace($inputVersion)) {
+            $version = $inputVersion.Trim().TrimStart('v')
+            $tag = "v$version"
+          } else {
+            $version = "1.0.0"
+            $tag = "v$version"
+          }
+          $date = Get-Date -Format "yyyy-MM-dd"
+          echo "version=$version" >> $env:GITHUB_OUTPUT
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "date=$date" >> $env:GITHUB_OUTPUT
+          echo "Resolved version: $version (tag: $tag, date: $date)"
+
+      - name: Stamp version into source
+        run: |
+          $v = "${{ steps.meta.outputs.version }}"
+          # Web app version
+          $versionTs = "src/lib/version.ts"
+          if (Test-Path $versionTs) {
+            (Get-Content $versionTs -Raw) -replace 'APP_VERSION\s*=\s*"[^"]+"', "APP_VERSION = `"$v`"" | Set-Content $versionTs -Encoding utf8
+            Write-Host "Stamped $versionTs -> $v"
+          }
+          # Desktop csproj version
+          $csproj = "desktop/ALGBooks.Desktop/ALGBooks.Desktop.csproj"
+          if (Test-Path $csproj) {
+            [xml]$xml = Get-Content $csproj
+            $pg = $xml.Project.PropertyGroup | Select-Object -First 1
+            $pg.Version = $v
+            $pg.FileVersion = "$v.0"
+            $pg.InformationalVersion = $v
+            $xml.Save((Resolve-Path $csproj).Path)
+            Write-Host "Stamped $csproj -> $v"
+          }
+
+      # ----------------------------------------------------------
+      # 1) Tooling: .NET 8 SDK + Node.js + NSIS + ImageMagick
+      # ----------------------------------------------------------
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install NSIS and ImageMagick
+        run: |
+          choco install nsis -y --no-progress
+          if (-not (Get-Command magick -ErrorAction SilentlyContinue)) {
+            choco install imagemagick -y --no-progress
+          } else {
+            Write-Host "ImageMagick already available."
+          }
+          # Refresh PATH for current session
+          $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
+          $userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
+          $env:Path = "$machinePath;$userPath"
+          # Ensure NSIS is on PATH
+          $nsisPath = "C:\Program Files (x86)\NSIS"
+          if (Test-Path $nsisPath) { $env:Path = "$nsisPath;$env:Path" }
+          echo "C:\Program Files (x86)\NSIS" >> $env:GITHUB_PATH
+          Write-Host "makensis:"; & makensis /VERSION
+          Write-Host "magick:"; & magick -version | Select-Object -First 1
+
+      # ----------------------------------------------------------
+      # 1b) Regenerate brand assets (ICO/BMP) from SVG
+      # ----------------------------------------------------------
+      - name: Generate brand assets (ICO + installer BMPs)
+        run: |
+          $svg = "public/brand/alg-books-mark.svg"
+          if (-not (Test-Path $svg)) { throw "Brand SVG not found: $svg" }
+
+          New-Item -ItemType Directory -Force -Path public/brand | Out-Null
+          New-Item -ItemType Directory -Force -Path desktop/build | Out-Null
+
+          # PNG sizes
+          foreach ($size in @(16,24,32,48,64,128,180,192,256,512)) {
+            magick -background none -density 1024 "$svg" -resize ${size}x${size} "public/brand/alg-books-icon-$size.png"
+          }
+
+          # Multi-size ICO (16,32,48,256)
+          magick public/brand/alg-books-icon-256.png public/brand/alg-books-icon-48.png public/brand/alg-books-icon-32.png public/brand/alg-books-icon-16.png public/brand/app-icon.ico
+
+          # Copy icon to desktop + app locations
+          Copy-Item public/brand/app-icon.ico desktop/ALGBooks.Desktop/app.ico -Force
+          Copy-Item public/brand/app-icon.ico desktop/build/app.ico -Force
+          Copy-Item public/brand/app-icon.ico public/favicon.ico -Force
+          Copy-Item public/brand/app-icon.ico src/app/favicon.ico -Force
+          Copy-Item public/brand/alg-books-mark.svg src/app/icon.svg -Force
+          Copy-Item public/brand/alg-books-icon-180.png public/apple-touch-icon.png -Force
+          Copy-Item public/brand/alg-books-icon-192.png public/icon-192.png -Force
+          Copy-Item public/brand/alg-books-icon-512.png public/icon-512.png -Force
+
+          # Installer bitmaps (BMP3 for NSIS compatibility)
+          $welcomeSvg = "desktop/build/welcome-source.svg"
+          $headerSvg  = "desktop/build/header-source.svg"
+          if (Test-Path $welcomeSvg) {
+            magick -background none -density 512 "$welcomeSvg" -resize 164x314 "desktop/build/welcome.png"
+            magick "desktop/build/welcome.png" -type TrueColor -depth 8 BMP3:desktop/build/welcome.bmp
+          }
+          if (Test-Path $headerSvg) {
+            magick -background none -density 512 "$headerSvg" -resize 150x57 "desktop/build/header.png"
+            magick "desktop/build/header.png" -type TrueColor -depth 8 BMP3:desktop/build/header.bmp
+          }
+
+          Write-Host "Generated brand assets:"
+          Get-ChildItem public/brand/alg-books-icon-*.png | ForEach-Object { Write-Host "  $($_.Name) ($($_.Length) bytes)" }
+          Get-ChildItem public/brand/app-icon.ico | ForEach-Object { Write-Host "  $($_.Name) ($($_.Length) bytes)" }
+
+      # ----------------------------------------------------------
+      # 2) Build Next.js standalone (web app payload)
+      # ----------------------------------------------------------
+      - name: Install web dependencies
+        run: npm ci
+
+      - name: Build Next.js (standalone)
+        env:
+          # Build-time placeholder; the real DATABASE_URL is provided at runtime via config.env
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/algbooks_build"
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: |
+          npm run build
+          if (-not (Test-Path ".next/standalone/server.js")) {
+            # Next.js may nest the standalone output under the project path
+            $nested = Get-ChildItem -Path ".next/standalone" -Recurse -Filter "server.js" | Select-Object -First 1
+            if (-not $nested) { throw "Next.js standalone server.js not found after build." }
+            Write-Host "Found nested standalone server at: $($nested.FullName)"
+          } else {
+            Write-Host "Standalone server.js found at .next/standalone/server.js"
+          }
+
+      # ----------------------------------------------------------
+      # 3) Build desktop host (.NET 8, win-x64, self-contained)
+      # ----------------------------------------------------------
+      - name: Restore .NET
+        run: dotnet restore desktop/ALGBooks.Desktop/ALGBooks.Desktop.csproj
+
+      - name: Publish desktop host (Release, win-x64, self-contained)
+        run: |
+          $v = "${{ steps.meta.outputs.version }}"
+          dotnet publish desktop/ALGBooks.Desktop/ALGBooks.Desktop.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -o desktop/publish `
+            /p:Version=$v `
+            /p:FileVersion=$v.0 `
+            /p:InformationalVersion=$v
+
+          if (-not (Test-Path "desktop/publish/ALG-BOOKS.exe")) {
+            throw "Desktop publish output missing ALG-BOOKS.exe"
+          }
+          Write-Host "Desktop publish OK:"
+          Get-ChildItem desktop/publish/ALG-BOOKS.* | ForEach-Object { Write-Host "  $($_.Name)  $($_.Length)" }
+
+      # ----------------------------------------------------------
+      # 4) Assemble bundle (Node runtime + Next standalone)
+      # ----------------------------------------------------------
+      - name: Download portable Node.js runtime
+        run: |
+          $nodeVersion = "${{ env.BUNDLED_NODE_VERSION }}"
+          $zipName = "node-v$nodeVersion-win-x64.zip"
+          $url = "https://nodejs.org/dist/v$nodeVersion/$zipName"
+          $out = "$env:RUNNER_TEMP\$zipName"
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -Uri $url -OutFile $out
+          Expand-Archive -Path $out -DestinationPath "$env:RUNNER_TEMP\node-extract" -Force
+          $extracted = Get-ChildItem "$env:RUNNER_TEMP\node-extract" -Directory | Select-Object -First 1
+          New-Item -ItemType Directory -Force -Path "desktop/publish/node" | Out-Null
+          Copy-Item "$($extracted.FullName)\node.exe" "desktop/publish/node\node.exe" -Force
+          # Copy license/notice if present
+          if (Test-Path "$($extracted.FullName)\LICENSE") { Copy-Item "$($extracted.FullName)\LICENSE" "desktop/publish/node\LICENSE.txt" -Force }
+          Write-Host "Bundled Node:"; & "desktop/publish/node/node.exe" --version
+
+      - name: Assemble Next.js standalone into publish/app
+        run: |
+          $dest = "desktop/publish/app"
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+
+          $standaloneRoot = ".next/standalone"
+          $serverJs = Join-Path $standaloneRoot "server.js"
+
+          if (Test-Path $serverJs) {
+            # Flat standalone layout
+            Copy-Item "$standaloneRoot\*" $dest -Recurse -Force
+          } else {
+            # Nested standalone layout (monorepo-like path nesting)
+            $nested = Get-ChildItem -Path $standaloneRoot -Recurse -Filter "server.js" | Select-Object -First 1
+            if (-not $nested) { throw "Could not locate server.js in .next/standalone" }
+            $nestedDir = $nested.Directory.FullName
+            Write-Host "Using nested standalone dir: $nestedDir"
+            Copy-Item "$nestedDir\*" $dest -Recurse -Force
+            # Also copy shared node_modules from standalone root if present
+            $rootNodeModules = Join-Path $standaloneRoot "node_modules"
+            $destNodeModules = Join-Path $dest "node_modules"
+            if ((Test-Path $rootNodeModules) -and (-not (Test-Path $destNodeModules))) {
+              Copy-Item $rootNodeModules $destNodeModules -Recurse -Force
+            }
+          }
+
+          # Static assets (required by Next.js standalone)
+          New-Item -ItemType Directory -Force -Path "$dest/.next/static" | Out-Null
+          Copy-Item ".next/static/*" "$dest/.next/static/" -Recurse -Force
+
+          # Public assets
+          if (Test-Path "public") {
+            Copy-Item "public" "$dest/public" -Recurse -Force
+          }
+
+          # Config template (do NOT bundle config.env to avoid overwriting user config on upgrades)
+          Copy-Item "desktop/build/config.env.example" "desktop/publish/config.env.example" -Force
+
+          # Sanity check
+          if (-not (Test-Path "$dest/server.js")) { throw "Assembled app missing server.js" }
+          if (-not (Test-Path "$dest/.next/static")) { throw "Assembled app missing .next/static" }
+          Write-Host "Assembled app payload:"
+          Write-Host "  server.js: $((Test-Path "$dest/server.js"))"
+          Write-Host "  .next/static: $((Test-Path "$dest/.next/static"))"
+          Write-Host "  public: $((Test-Path "$dest/public"))"
+
+      # ----------------------------------------------------------
+      # 5) Code signing (PFX from secrets, or self-signed fallback)
+      #    Sign the app EXE before packaging, then the installer after.
+      # ----------------------------------------------------------
+      - name: Prepare code signing certificate
+        id: cert
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          # Locate signtool
+          $signtool = $null
+          $kits = @(
+            "C:\Program Files (x86)\Windows Kits\10\bin",
+            "C:\Program Files\Windows Kits\10\bin"
+          )
+          foreach ($kit in $kits) {
+            if (Test-Path $kit) {
+              $candidate = Get-ChildItem -Path $kit -Recurse -Filter "signtool.exe" -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "x64" } |
+                Sort-Object FullName -Descending |
+                Select-Object -First 1
+              if ($candidate) { $signtool = $candidate.FullName; break }
+            }
+          }
+          if (-not $signtool) { $signtool = (Get-Command signtool.exe -ErrorAction SilentlyContinue)?.Source }
+          if (-not $signtool) { throw "signtool.exe not found on runner." }
+          Write-Host "Using signtool: $signtool"
+
+          $pfxPath = Join-Path $env:RUNNER_TEMP "algbooks-signing.pfx"
+          $pfxPassword = $env:WINDOWS_PFX_PASSWORD
+          $isSelfSigned = "false"
+
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_PFX_BASE64)) {
+            Write-Host "Using signing certificate from secrets."
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+            if ([string]::IsNullOrWhiteSpace($pfxPassword)) { $pfxPassword = "" }
+          } else {
+            Write-Host "No WINDOWS_PFX_BASE64 secret found. Generating a temporary self-signed certificate (fallback)."
+            $isSelfSigned = "true"
+            $pfxPassword = "algbooks-temp-" + [Guid]::NewGuid().ToString("N")
+            $cert = New-SelfSignedCertificate `
+              -Type CodeSigningCert `
+              -Subject "CN=ALG - BOOKS (Self-Signed), O=M. Wael Elgamal, C=EG" `
+              -CertStoreLocation "Cert:\CurrentUser\My" `
+              -KeyExportPolicy Exportable `
+              -KeyLength 2048 `
+              -KeyAlgorithm RSA `
+              -HashAlgorithm SHA256 `
+              -NotAfter (Get-Date).AddYears(2)
+            $secure = ConvertTo-SecureString -String $pfxPassword -Force -AsPlainText
+            Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $secure | Out-Null
+            Write-Host "Self-signed certificate created: $($cert.Thumbprint)"
+          }
+
+          # Mask the password in logs
+          Write-Host "::add-mask::$pfxPassword"
+          echo "signtool=$signtool" >> $env:GITHUB_OUTPUT
+          echo "pfx_path=$pfxPath" >> $env:GITHUB_OUTPUT
+          echo "pfx_password=$pfxPassword" >> $env:GITHUB_OUTPUT
+          echo "self_signed=$isSelfSigned" >> $env:GITHUB_OUTPUT
+
+      - name: Sign application executable
+        run: |
+          $ErrorActionPreference = "Stop"
+          $signtool = "${{ steps.cert.outputs.signtool }}"
+          $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
+          $pfxPassword = "${{ steps.cert.outputs.pfx_password }}"
+          $isSelfSigned = "${{ steps.cert.outputs.self_signed }}" -eq "true"
+
+          $target = "desktop/publish/ALG-BOOKS.exe"
+          if (-not (Test-Path $target)) { throw "Signing target not found: $target" }
+
+          Write-Host "Signing: $target"
+          & $signtool sign `
+            /fd SHA256 `
+            /f $pfxPath `
+            /p $pfxPassword `
+            /tr http://timestamp.digicert.com `
+            /td SHA256 `
+            /d "ALG - BOOKS" `
+            /du "https://github.com/waelsamir28/books-max" `
+            $target
+          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $target" }
+
+          Write-Host "Verifying signature: $target"
+          & $signtool verify /pa /v $target
+          if ($LASTEXITCODE -ne 0) {
+            if ($isSelfSigned) {
+              Write-Host "NOTE: Self-signed certificate is not trusted by Windows by default (expected). Signature is still applied."
+            } else {
+              throw "Signature verification failed for $target"
+            }
+          }
+
+      # ----------------------------------------------------------
+      # 6) Build NSIS installer
+      # ----------------------------------------------------------
+      - name: Build installer (NSIS)
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+
+          $nsis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $nsis)) { $nsis = "makensis" }
+
+          & $nsis /DAPP_VERSION=$version /DSOURCE_DIR="..\publish" /DOUT_FILE="..\..\dist\${{ env.SETUP_NAME }}" "desktop\build\installer.nsi"
+          if ($LASTEXITCODE -ne 0) { throw "NSIS build failed with exit code $LASTEXITCODE" }
+
+          if (-not (Test-Path "dist/${{ env.SETUP_NAME }}")) {
+            throw "Installer was not created: dist/${{ env.SETUP_NAME }}"
+          }
+
+          $size = (Get-Item "dist/${{ env.SETUP_NAME }}").Length
+          Write-Host "Installer created: dist/${{ env.SETUP_NAME }} ($([math]::Round($size/1MB,2)) MB)"
+
+      - name: Sign installer
+        run: |
+          $ErrorActionPreference = "Stop"
+          $signtool = "${{ steps.cert.outputs.signtool }}"
+          $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
+          $pfxPassword = "${{ steps.cert.outputs.pfx_password }}"
+          $isSelfSigned = "${{ steps.cert.outputs.self_signed }}" -eq "true"
+
+          $target = "dist/${{ env.SETUP_NAME }}"
+          if (-not (Test-Path $target)) { throw "Signing target not found: $target" }
+
+          Write-Host "Signing: $target"
+          & $signtool sign `
+            /fd SHA256 `
+            /f $pfxPath `
+            /p $pfxPassword `
+            /tr http://timestamp.digicert.com `
+            /td SHA256 `
+            /d "ALG - BOOKS" `
+            /du "https://github.com/waelsamir28/books-max" `
+            $target
+          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $target" }
+
+          Write-Host "Verifying signature: $target"
+          & $signtool verify /pa /v $target
+          if ($LASTEXITCODE -ne 0) {
+            if ($isSelfSigned) {
+              Write-Host "NOTE: Self-signed certificate is not trusted by Windows by default (expected). Signature is still applied."
+            } else {
+              throw "Signature verification failed for $target"
+            }
+          }
+
+          if ($isSelfSigned) {
+            Write-Host "::warning::Installer was signed with a SELF-SIGNED certificate. For production trust, provide WINDOWS_PFX_BASE64 and WINDOWS_PFX_PASSWORD secrets."
+          }
+
+      - name: Cleanup signing certificate
+        if: always()
+        run: |
+          $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
+          if ($pfxPath -and (Test-Path $pfxPath)) {
+            Remove-Item $pfxPath -Force
+            Write-Host "Removed temporary PFX."
+          }
+
+      # ----------------------------------------------------------
+      # 7) SHA-256 checksums
+      # ----------------------------------------------------------
+      - name: Generate SHA-256 checksums
+        run: |
+          $file = "dist/${{ env.SETUP_NAME }}"
+          $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLower()
+          $name = Split-Path $file -Leaf
+          $line = "$hash  $name"
+          Set-Content -Path "dist/SHA256SUMS.txt" -Value $line -NoNewline:$false -Encoding ascii
+          Write-Host $line
+          echo "sha256=$hash" >> $env:GITHUB_OUTPUT
+        id: checksum
+
+      # ----------------------------------------------------------
+      # 8) Release notes
+      # ----------------------------------------------------------
+      - name: Build release notes
+        id: notes
+        run: |
+          $version = "${{ steps.meta.outputs.version }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $date = "${{ steps.meta.outputs.date }}"
+          $sha = "${{ steps.checksum.outputs.sha256 }}"
+          $setup = "${{ env.SETUP_NAME }}"
+
+          $notes = @"
+          ## ALG - BOOKS $tag
+
+          إصدار سطح مكتب رسمي لنظام **ALG - BOOKS** — نظام إدارة المكتبة والمطبعة.
+
+          | البند | القيمة |
+          |---|---|
+          | الإصدار | ``$version`` |
+          | تاريخ البناء | ``$date`` |
+          | المنصة | Windows 10 / Windows 11 (x64) |
+          | نوع الحزمة | Self-Contained (لا يتطلب .NET مسبقاً) |
+
+          ---
+
+          ### المميزات الرئيسية
+          - إدارة الكتب والمذكرات والمراحل والصفوف والمقررات والمعلمين.
+          - استيراد ملفات PDF وتقسيمها وتحديد نطاقات الطباعة.
+          - حساب تكلفة الطباعة والتجليد تلقائياً عبر محرك التسعير.
+          - إدارة الطلبات والمبيعات والمخزون والمواد.
+          - تقارير ولوحة تحكم بالعربية (RTL) مع وضع داكن/فاتح.
+          - نسخ احتياطي واستعادة للبيانات.
+          - واجهة سطح مكتب أصلية لنظام Windows مع أيقونة شريط المهام (System Tray).
+          - فحص تلقائي للتحديثات من GitHub Releases مع تنزيل وتثبيت بضغطة واحدة.
+
+          ---
+
+          ### متطلبات التشغيل
+          - Windows 10 (64-bit) أو Windows 11.
+          - Microsoft Edge WebView2 Runtime (مثبّت افتراضياً على معظم أجهزة Windows 10/11).
+          - قاعدة بيانات PostgreSQL (محلية أو بعيدة) مع ضبط ``DATABASE_URL`` في ملف ``config.env``.
+
+          ---
+
+          ### تعليمات التثبيت السريعة
+          1. حمّل ملف المثبّت ``$setup`` من أسفل هذه الصفحة.
+          2. (اختياري لكن موصى به) تحقّق من بصمة SHA-256 للملف مقابل القيمة أدناه.
+          3. شغّل المثبّت واتبع خطوات المعالج (يمكنك اختيار اختصار سطح المكتب والتشغيل مع Windows).
+          4. بعد التثبيت، افتح ملف ``config.env`` من مجلد التثبيت واضبط ``DATABASE_URL`` لقاعدة PostgreSQL.
+          5. شغّل **ALG - BOOKS** من اختصار سطح المكتب أو قائمة ابدأ.
+
+          ---
+
+          ### التحقق من سلامة الملف (SHA-256)
+
+          | الملف | SHA-256 |
+          |---|---|
+          | ``$setup`` | ``$sha`` |
+
+          للتحقق على Windows (PowerShell):
+          ``````powershell
+          Get-FileHash .\$setup -Algorithm SHA256
+          ``````
+
+          ---
+
+          ### ملاحظات
+          - يتم توقيع الملف التنفيذي والمثبّت رقمياً (Code Signing). إذا استُخدمت شهادة Self-Signed مؤقتة، قد يظهر تحذير SmartScreen حتى يتم اعتماد شهادة موثوقة.
+          - ملف ``config.env.example`` مرفق داخل مجلد التثبيت كمرجع للإعدادات.
+          "@
+
+          $notesPath = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          Set-Content -Path $notesPath -Value $notes -Encoding utf8
+          echo "path=$notesPath" >> $env:GITHUB_OUTPUT
+          Write-Host "Release notes written to $notesPath"
+
+      # ----------------------------------------------------------
+      # 9) Create GitHub Release and upload assets
+      # ----------------------------------------------------------
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "ALG - BOOKS ${{ steps.meta.outputs.tag }}"
+          body_path: ${{ steps.notes.outputs.path }}
+          draft: false
+          prerelease: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/ALG-BOOKS-Setup.exe
+            dist/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload build artifacts (workflow run)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALG-BOOKS-${{ steps.meta.outputs.version }}-windows-x64
+          path: |
+            dist/ALG-BOOKS-Setup.exe
+            dist/SHA256SUMS.txt
+          retention-days: 14

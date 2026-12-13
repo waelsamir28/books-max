@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard,
@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { useApp, egp, type BasketItem } from "@/lib/store";
 import { Toasts, Badge } from "@/components/ui";
+import { APP_VERSION } from "@/lib/version";
 
 const NAV = [
   { href: "/", label: "لوحة التحكم", latin: "DASHBOARD", icon: LayoutDashboard },
@@ -215,7 +216,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <span className="mono hidden sm:inline">كتب {data?.stats?.totalBooks ?? 0} · أجزاء {data?.stats?.totalParts ?? 0} · طلبات {data?.stats?.pendingOrders ?? 0} معلّقة</span>
             <span className="ms-auto hidden md:flex items-center gap-3">
               <span className="stamp">CTRL+O استيراد · CTRL+F بحث · CTRL+P طباعة</span>
-              <span className="mono">v1.0</span>
+              <span className="mono">v{APP_VERSION}</span>
             </span>
           </footer>
         </main>
@@ -327,33 +328,106 @@ export function Shell({ children }: { children: ReactNode }) {
   );
 }
 
-/* ── vector logo: open book with pages emerging ─────────────── */
+/* ── brand mark: open book + rising digital pages ──────────── */
 export function Logo({ size = 28 }: { size?: number }) {
+  const id = useId().replace(/:/g, "");
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" aria-label="ALG-BOOKS">
+    <svg width={size} height={size} viewBox="0 0 512 512" fill="none" aria-label="ALG BOOKS" role="img">
       <defs>
-        <linearGradient id="alg-blue" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#3B82F6" />
-          <stop offset="1" stopColor="#2563EB" />
+        <linearGradient id={`${id}-bg`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#1A2540" />
+          <stop offset="100%" stopColor="#0B1120" />
         </linearGradient>
+        <linearGradient id={`${id}-g1`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#7DD3FC" />
+          <stop offset="100%" stopColor="#38BDF8" />
+        </linearGradient>
+        <linearGradient id={`${id}-g2`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#6366F1" />
+        </linearGradient>
+        <linearGradient id={`${id}-g3`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#6366F1" />
+          <stop offset="100%" stopColor="#818CF8" />
+        </linearGradient>
+        <linearGradient id={`${id}-pageL`} x1="100%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stopColor="#334155" />
+          <stop offset="100%" stopColor="#1E293B" />
+        </linearGradient>
+        <linearGradient id={`${id}-pageR`} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#3B4F6B" />
+          <stop offset="100%" stopColor="#24324A" />
+        </linearGradient>
+        <filter id={`${id}-glow`} x="-15%" y="-15%" width="140%" height="150%">
+          <feGaussianBlur stdDeviation="5" result="b" />
+          <feMerge>
+            <feMergeNode in="b" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <filter id={`${id}-shadow`} x="-5%" y="-5%" width="115%" height="130%">
+          <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#000" floodOpacity="0.35" />
+        </filter>
       </defs>
-      {/* emerging pages */}
-      <path d="M32 6 L44 12 L32 18 L20 12 Z" fill="#F59E0B" opacity=".95" />
-      <path d="M14 14 L32 8 L32 16 L14 22 Z" fill="#F59E0B" opacity=".55" />
-      <path d="M50 14 L32 8 L32 16 L50 22 Z" fill="#F59E0B" opacity=".75" />
-      {/* open book */}
-      <path
-        d="M6 26c8-4 16-4 26 2v28c-10-6-18-6-26-2V26Z"
-        fill="url(#alg-blue)"
-      />
-      <path
-        d="M58 26c-8-4-16-4-26 2v28c10-6 18-6 26-2V26Z"
-        fill="url(#alg-blue)"
-        opacity=".82"
-      />
-      <path d="M32 28v28" stroke="#0B1220" strokeWidth="2.4" />
-      <path d="M11 33c5-2 10-2 15 1M11 40c5-2 10-2 15 1" stroke="#BFDBFE" strokeWidth="2" strokeLinecap="round" />
-      <path d="M53 33c-5-2-10-2-15 1M53 40c-5-2-10-2-15 1" stroke="#93C5FD" strokeWidth="2" strokeLinecap="round" />
+
+      <rect x="24" y="24" width="464" height="464" rx="108" fill={`url(#${id}-bg)`} />
+      <rect x="24" y="24" width="464" height="464" rx="108" fill="none" stroke="#334155" strokeWidth="2.5" />
+      <ellipse cx="290" cy="210" rx="140" ry="120" fill="#6366F1" opacity="0.10" />
+      <ellipse cx="240" cy="280" rx="120" ry="100" fill="#38BDF8" opacity="0.07" />
+
+      <g filter={`url(#${id}-shadow)`}>
+        <path d="M256 356 L256 228 C228 214 182 206 132 214 C122 216 114 224 114 234 L114 348 C114 358 122 366 132 364 C182 356 228 364 256 378 Z" fill={`url(#${id}-pageL)`} stroke="#475569" strokeWidth="2" />
+        <path d="M256 356 L256 228 C284 214 330 206 380 214 C390 216 398 224 398 234 L398 348 C398 358 390 366 380 364 C330 356 284 364 256 378 Z" fill={`url(#${id}-pageR)`} stroke="#5B6F8A" strokeWidth="2" />
+        <path d="M256 228 L256 378" stroke="#64748B" strokeWidth="2.5" strokeLinecap="round" />
+        <path d="M256 228 C250 232 246 240 256 244 C266 240 262 232 256 228" fill="#64748B" opacity="0.5" />
+      </g>
+      <g stroke="#64748B" strokeWidth="2" strokeLinecap="round" opacity="0.45">
+        <line x1="148" y1="262" x2="232" y2="252" />
+        <line x1="148" y1="286" x2="232" y2="278" />
+        <line x1="148" y1="310" x2="232" y2="304" />
+        <line x1="148" y1="334" x2="210" y2="330" />
+      </g>
+      <g stroke="#7C8DA5" strokeWidth="2" strokeLinecap="round" opacity="0.35">
+        <line x1="280" y1="252" x2="364" y2="262" />
+        <line x1="280" y1="278" x2="364" y2="286" />
+        <line x1="280" y1="304" x2="364" y2="310" />
+        <line x1="280" y1="330" x2="342" y2="334" />
+      </g>
+
+      <g filter={`url(#${id}-glow)`} opacity="0.55">
+        <path d="M318 188 L382 142 C390 136 402 138 408 146 L438 196 C444 206 440 218 430 222 L362 252 C350 256 338 250 334 238 Z" fill={`url(#${id}-g3)`} />
+        <path d="M346 196 L398 160" stroke="#E0E7FF" strokeWidth="2" strokeLinecap="round" opacity="0.6" />
+        <path d="M356 212 L400 180" stroke="#E0E7FF" strokeWidth="1.5" strokeLinecap="round" opacity="0.4" />
+      </g>
+      <g filter={`url(#${id}-glow)`} opacity="0.8">
+        <path d="M286 228 L356 168 C364 160 378 160 386 168 L426 224 C432 234 428 248 418 254 L344 292 C332 296 318 290 312 278 Z" fill={`url(#${id}-g2)`} />
+        <path d="M320 230 L378 182" stroke="#E0F2FE" strokeWidth="2.2" strokeLinecap="round" opacity="0.7" />
+        <path d="M332 248 L384 204" stroke="#E0F2FE" strokeWidth="1.8" strokeLinecap="round" opacity="0.45" />
+        <path d="M344 266 L392 228" stroke="#E0F2FE" strokeWidth="1.5" strokeLinecap="round" opacity="0.3" />
+      </g>
+      <g filter={`url(#${id}-glow)`}>
+        <path d="M252 262 L330 192 C340 182 356 182 366 192 L414 252 C422 264 418 280 406 286 L322 330 C308 336 292 328 284 314 Z" fill={`url(#${id}-g1)`} />
+        <path d="M292 258 L362 200" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" opacity="0.85" />
+        <path d="M304 278 L368 224" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" opacity="0.6" />
+        <path d="M316 298 L374 248" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" opacity="0.4" />
+      </g>
+
+      <g fill="#7DD3FC">
+        <circle cx="430" cy="148" r="6" />
+        <circle cx="452" cy="186" r="3.5" fill="#A5B4FC" />
+        <circle cx="404" cy="126" r="3" fill="#38BDF8" />
+        <line x1="404" y1="126" x2="430" y2="148" stroke="#7DD3FC" strokeWidth="1.8" strokeLinecap="round" />
+        <line x1="430" y1="148" x2="452" y2="186" stroke="#A5B4FC" strokeWidth="1.5" strokeLinecap="round" />
+      </g>
+      <g transform="translate(118,150)" fill="#38BDF8" opacity="0.9">
+        <rect x="-2" y="-10" width="4" height="20" rx="2" />
+        <rect x="-10" y="-2" width="20" height="4" rx="2" />
+      </g>
+      <g transform="translate(456,300)" fill="#818CF8" opacity="0.6">
+        <rect x="-1.5" y="-7" width="3" height="14" rx="1.5" />
+        <rect x="-7" y="-1.5" width="14" height="3" rx="1.5" />
+      </g>
+      <rect x="176" y="418" width="160" height="5" rx="2.5" fill={`url(#${id}-g2)`} opacity="0.95" />
     </svg>
   );
 }
