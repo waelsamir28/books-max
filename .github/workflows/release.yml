@@ -174,7 +174,18 @@ jobs:
           DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/algbooks_build"
           NEXT_TELEMETRY_DISABLED: "1"
         run: |
-          npm run build
+          $ErrorActionPreference = "Continue"
+          npx next build --webpack 2>&1 | Tee-Object -FilePath build-output.txt
+          $buildExit = $LASTEXITCODE
+          if ($buildExit -ne 0) {
+            $tail = ""
+            if (Test-Path build-output.txt) {
+              $tail = (Get-Content build-output.txt -Tail 120) -join "`n"
+            }
+            "## Next.js build failed (exit $buildExit)`n`n``````text`n$tail`n``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Write-Host "::error::Next.js build failed with exit code $buildExit"
+            exit $buildExit
+          }
           if (-not (Test-Path ".next/standalone/server.js")) {
             # Next.js may nest the standalone output under the project path
             $nested = Get-ChildItem -Path ".next/standalone" -Recurse -Filter "server.js" | Select-Object -First 1
@@ -183,6 +194,15 @@ jobs:
           } else {
             Write-Host "Standalone server.js found at .next/standalone/server.js"
           }
+
+      - name: Upload build output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: next-build-output
+          path: build-output.txt
+          if-no-files-found: ignore
+          retention-days: 3
 
       # ----------------------------------------------------------
       # 3) Build desktop host (.NET 8, win-x64, self-contained)
