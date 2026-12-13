@@ -414,7 +414,7 @@ jobs:
       # ----------------------------------------------------------
       - name: Build installer (NSIS)
         run: |
-          $ErrorActionPreference = "Stop"
+          $ErrorActionPreference = "Continue"
           $PSNativeCommandUseErrorActionPreference = $false
           $version = "${{ steps.meta.outputs.version }}"
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
@@ -422,8 +422,19 @@ jobs:
           $nsis = "C:\Program Files (x86)\NSIS\makensis.exe"
           if (-not (Test-Path $nsis)) { $nsis = "makensis" }
 
-          & $nsis /DAPP_VERSION=$version /DSOURCE_DIR="..\publish" /DOUT_FILE="..\..\dist\${{ env.SETUP_NAME }}" "desktop\build\installer.nsi"
-          if ($LASTEXITCODE -ne 0) { throw "NSIS build failed with exit code $LASTEXITCODE" }
+          Push-Location "desktop\build"
+          $out = & $nsis /DAPP_VERSION=$version /DSOURCE_DIR="..\publish" /DOUT_FILE="..\..\dist\${{ env.SETUP_NAME }}" "installer.nsi" 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          Pop-Location
+          $out | ForEach-Object { Write-Host $_ }
+          $out | Out-File -FilePath nsis-output.txt -Encoding utf8
+          if ($code -ne 0) {
+            $tail = ($out | Select-Object -Last 80) -join "`n"
+            $ann = ($tail -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
+            if ($ann.Length -gt 3800) { $ann = $ann.Substring($ann.Length - 3800) }
+            Write-Host "::error title=NSIS build failed::$ann"
+            exit $code
+          }
 
           if (-not (Test-Path "dist/${{ env.SETUP_NAME }}")) {
             throw "Installer was not created: dist/${{ env.SETUP_NAME }}"
