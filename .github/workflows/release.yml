@@ -365,6 +365,15 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $false
+          trap {
+            $msg = ($_ | Out-String).Trim()
+            if (-not $msg) { $msg = "Unknown error" }
+            $ann = ($msg -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
+            if ($ann.Length -gt 3800) { $ann = $ann.Substring(0, 3800) }
+            Write-Host "::error title=Sign exe step error::$ann"
+            Write-Host $msg
+            exit 1
+          }
           $signtool = "${{ steps.cert.outputs.signtool }}"
           $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
           $pfxPassword = "${{ steps.cert.outputs.pfx_password }}"
@@ -445,6 +454,15 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $false
+          trap {
+            $msg = ($_ | Out-String).Trim()
+            if (-not $msg) { $msg = "Unknown error" }
+            $ann = ($msg -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
+            if ($ann.Length -gt 3800) { $ann = $ann.Substring(0, 3800) }
+            Write-Host "::error title=Sign installer step error::$ann"
+            Write-Host $msg
+            exit 1
+          }
           $signtool = "${{ steps.cert.outputs.signtool }}"
           $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
           $pfxPassword = "${{ steps.cert.outputs.pfx_password }}"
