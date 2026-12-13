@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, pool } from "@/db";
 import * as t from "@/db/schema";
+import { SCHEMA_INIT_SQL } from "@/db/schemaInit";
 import { DEFAULT_PRICING, type PricingConfig } from "@/lib/pricing";
 
 export const LIBRARY_DEFAULTS = {
@@ -47,6 +48,9 @@ async function put(key: string, value: unknown) {
 }
 
 async function run() {
+  // Ensure schema exists (idempotent) — needed for fresh desktop installs.
+  await pool.query(SCHEMA_INIT_SQL);
+
   const flag = await db.select().from(t.settings).where(eq(t.settings.key, "seeded")).limit(1);
   if (flag.length) return;
 
