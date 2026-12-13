@@ -373,16 +373,29 @@ jobs:
           if (-not (Test-Path $target)) { throw "Signing target not found: $target" }
 
           Write-Host "Signing: $target"
-          & $signtool sign `
-            /fd SHA256 `
-            /f $pfxPath `
-            /p $pfxPassword `
-            /tr http://timestamp.digicert.com `
-            /td SHA256 `
-            /d "ALG - BOOKS" `
-            /du "https://github.com/waelsamir28/books-max" `
-            $target
-          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $target" }
+          $timestampServers = @(
+            "http://timestamp.digicert.com",
+            "http://timestamp.sectigo.com",
+            "http://timestamp.globalsign.com/tsa/r6advanced1",
+            "http://time.certum.pl"
+          )
+          $signed = $false
+          foreach ($ts in $timestampServers) {
+            Write-Host "Trying timestamp server: $ts"
+            & $signtool sign `
+              /fd SHA256 `
+              /f $pfxPath `
+              /p $pfxPassword `
+              /tr $ts `
+              /td SHA256 `
+              /d "ALG - BOOKS" `
+              /du "https://github.com/waelsamir28/books-max" `
+              $target
+            if ($LASTEXITCODE -eq 0) { $signed = $true; break }
+            Write-Host "Signing attempt failed with timestamp server $ts (exit $LASTEXITCODE), retrying..."
+            Start-Sleep -Seconds 2
+          }
+          if (-not $signed) { throw "signtool sign failed for $target" }
 
           Write-Host "Verifying signature: $target"
           & $signtool verify /pa /v $target
@@ -427,16 +440,29 @@ jobs:
           if (-not (Test-Path $target)) { throw "Signing target not found: $target" }
 
           Write-Host "Signing: $target"
-          & $signtool sign `
-            /fd SHA256 `
-            /f $pfxPath `
-            /p $pfxPassword `
-            /tr http://timestamp.digicert.com `
-            /td SHA256 `
-            /d "ALG - BOOKS" `
-            /du "https://github.com/waelsamir28/books-max" `
-            $target
-          if ($LASTEXITCODE -ne 0) { throw "signtool sign failed for $target" }
+          $timestampServers = @(
+            "http://timestamp.digicert.com",
+            "http://timestamp.sectigo.com",
+            "http://timestamp.globalsign.com/tsa/r6advanced1",
+            "http://time.certum.pl"
+          )
+          $signed = $false
+          foreach ($ts in $timestampServers) {
+            Write-Host "Trying timestamp server: $ts"
+            & $signtool sign `
+              /fd SHA256 `
+              /f $pfxPath `
+              /p $pfxPassword `
+              /tr $ts `
+              /td SHA256 `
+              /d "ALG - BOOKS" `
+              /du "https://github.com/waelsamir28/books-max" `
+              $target
+            if ($LASTEXITCODE -eq 0) { $signed = $true; break }
+            Write-Host "Signing attempt failed with timestamp server $ts (exit $LASTEXITCODE), retrying..."
+            Start-Sleep -Seconds 2
+          }
+          if (-not $signed) { throw "signtool sign failed for $target" }
 
           Write-Host "Verifying signature: $target"
           & $signtool verify /pa /v $target
