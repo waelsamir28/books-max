@@ -183,7 +183,10 @@ jobs:
               $tail = (Get-Content build-output.txt -Tail 120) -join "`n"
             }
             "## Next.js build failed (exit $buildExit)`n`n``````text`n$tail`n``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            Write-Host "::error::Next.js build failed with exit code $buildExit"
+            # Emit tail as error annotation (readable via GitHub API)
+            $ann = ($tail -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
+            if ($ann.Length -gt 4000) { $ann = $ann.Substring($ann.Length - 4000) }
+            Write-Host "::error title=Next.js build failed::$ann"
             exit $buildExit
           }
           if (-not (Test-Path ".next/standalone/server.js")) {
