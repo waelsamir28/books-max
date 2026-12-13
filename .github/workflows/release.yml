@@ -20,9 +20,9 @@ permissions:
 
 env:
   DOTNET_VERSION: "8.0.x"
-  NODE_VERSION: "20"
+  NODE_VERSION: "22"
   # Pinned Node.js runtime bundled with the desktop app (portable)
-  BUNDLED_NODE_VERSION: "20.18.1"
+  BUNDLED_NODE_VERSION: "22.14.0"
   APP_NAME: "ALG - BOOKS"
   SETUP_NAME: "ALG-BOOKS-Setup.exe"
 
