@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.0.1";
 export const APP_NAME = "ALG - BOOKS";
 export const APP_TAGLINE = "نظام إدارة المكتبة والمطبعة";
 export const GITHUB_REPO = "waelsamir28/books-max";
