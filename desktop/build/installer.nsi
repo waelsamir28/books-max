@@ -1,4 +1,4 @@
-; ============================================================
+﻿; ============================================================
 ;  ALG - BOOKS Installer
 ;  Modern MUI2 installer with Windows 11 rounded corners
 ;  Build with:
