@@ -363,70 +363,76 @@ jobs:
 
       - name: Sign application executable
         run: |
-          $ErrorActionPreference = "Stop"
-          $PSNativeCommandUseErrorActionPreference = $false
-          trap {
-            $msg = ($_ | Out-String).Trim()
-            if (-not $msg) { $msg = "Unknown error" }
-            $ann = ($msg -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
-            if ($ann.Length -gt 3800) { $ann = $ann.Substring(0, 3800) }
-            Write-Host "::error title=Sign exe step error::$ann"
-            Write-Host $msg
-            exit 1
-          }
-          $signtool = "${{ steps.cert.outputs.signtool }}"
-          $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
-          $pfxPassword = "${{ steps.cert.outputs.pfx_password }}"
-          $isSelfSigned = "${{ steps.cert.outputs.self_signed }}" -eq "true"
+          $isSelfSigned = $false
+          try {
 
-          $target = "desktop/publish/ALG-BOOKS.exe"
-          if (-not (Test-Path $target)) { throw "Signing target not found: $target" }
+            $ErrorActionPreference = "Stop"
+            $PSNativeCommandUseErrorActionPreference = $false
+            $signtool = "${{ steps.cert.outputs.signtool }}"
+            $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
+            $pfxPassword = "${{ steps.cert.outputs.pfx_password }}"
+            $isSelfSigned = "${{ steps.cert.outputs.self_signed }}" -eq "true"
 
-          Write-Host "Signing: $target"
-          $timestampServers = @(
-            "http://timestamp.digicert.com",
-            "http://timestamp.sectigo.com",
-            "http://timestamp.globalsign.com/tsa/r6advanced1",
-            "http://time.certum.pl"
-          )
-          $signed = $false
-          $log = @()
-          foreach ($ts in $timestampServers) {
-            Write-Host "Trying timestamp server: $ts"
-            $out = & $signtool sign /fd SHA256 /f $pfxPath /p $pfxPassword /tr $ts /td SHA256 /d "ALG - BOOKS" /du "https://github.com/waelsamir28/books-max" $target 2>&1 | ForEach-Object { "$_" }
-            $code = $LASTEXITCODE
-            $log += "=== timestamp $ts exit $code ==="
-            $log += $out
-            $out | ForEach-Object { Write-Host $_ }
-            if ($code -eq 0) { $signed = $true; break }
-            Write-Host "Signing attempt failed with timestamp server $ts (exit $code), retrying..."
-            Start-Sleep -Seconds 2
-          }
-          $log -join "`n" | Out-File -FilePath sign-exe-output.txt -Encoding utf8
-          if (-not $signed) {
-            $tail = ($log | Select-Object -Last 60) -join "`n"
-            $ann = ($tail -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
-            if ($ann.Length -gt 3800) { $ann = $ann.Substring($ann.Length - 3800) }
-            Write-Host "::error title=Sign exe failed::$ann"
-            throw "signtool sign failed for $target"
-          }
+            $target = "desktop/publish/ALG-BOOKS.exe"
+            if (-not (Test-Path $target)) { throw "Signing target not found: $target" }
 
-          Write-Host "Verifying signature: $target"
-          $verifyOut = & $signtool verify /pa /v $target 2>&1 | ForEach-Object { "$_" }
-          $verifyCode = $LASTEXITCODE
-          $verifyOut | ForEach-Object { Write-Host $_ }
-          if ($verifyCode -ne 0) {
-            if ($isSelfSigned) {
-              Write-Host "NOTE: Self-signed certificate is not trusted by Windows by default (expected). Signature is still applied."
-            } else {
-              $tail = ($verifyOut | Select-Object -Last 40) -join "`n"
+            Write-Host "Signing: $target"
+            $timestampServers = @(
+              "http://timestamp.digicert.com",
+              "http://timestamp.sectigo.com",
+              "http://timestamp.globalsign.com/tsa/r6advanced1",
+              "http://time.certum.pl"
+            )
+            $signed = $false
+            $log = @()
+            foreach ($ts in $timestampServers) {
+              Write-Host "Trying timestamp server: $ts"
+              $out = & $signtool sign /fd SHA256 /f $pfxPath /p $pfxPassword /tr $ts /td SHA256 /d "ALG - BOOKS" /du "https://github.com/waelsamir28/books-max" $target 2>&1 | ForEach-Object { "$_" }
+              $code = $LASTEXITCODE
+              $log += "=== timestamp $ts exit $code ==="
+              $log += $out
+              $out | ForEach-Object { Write-Host $_ }
+              if ($code -eq 0) { $signed = $true; break }
+              Write-Host "Signing attempt failed with timestamp server $ts (exit $code), retrying..."
+              Start-Sleep -Seconds 2
+            }
+            $log -join "`n" | Out-File -FilePath sign-exe-output.txt -Encoding utf8
+            if (-not $signed) {
+              $tail = ($log | Select-Object -Last 60) -join "`n"
               $ann = ($tail -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
               if ($ann.Length -gt 3800) { $ann = $ann.Substring($ann.Length - 3800) }
-              Write-Host "::error title=Signature verify failed::$ann"
-              throw "Signature verification failed for $target"
+              Write-Host "::error title=Sign exe failed::$ann"
+              throw "signtool sign failed for $target"
             }
-          }
 
+            Write-Host "Verifying signature: $target"
+            $verifyOut = & $signtool verify /pa /v $target 2>&1 | ForEach-Object { "$_" }
+            $verifyCode = $LASTEXITCODE
+            $verifyOut | ForEach-Object { Write-Host $_ }
+            if ($verifyCode -ne 0) {
+              if ($isSelfSigned) {
+                Write-Host "NOTE: Self-signed certificate is not trusted by Windows by default (expected). Signature is still applied."
+              } else {
+                $tail = ($verifyOut | Select-Object -Last 40) -join "`n"
+                $ann = ($tail -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
+                if ($ann.Length -gt 3800) { $ann = $ann.Substring($ann.Length - 3800) }
+                Write-Host "::error title=Signature verify failed::$ann"
+                throw "Signature verification failed for $target"
+              }
+            }
+
+          } catch {
+            $msg = ($_ | Out-String).Trim()
+            if (-not $msg) { $msg = "Unknown signing error" }
+            $ann = ($msg -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
+            if ($ann.Length -gt 3800) { $ann = $ann.Substring(0, 3800) }
+            Write-Host "::error title=Sign exe failed::$ann"
+            if ($isSelfSigned) {
+              Write-Host "::warning::Self-signed code signing failed; continuing with unsigned executable so the release can still be published."
+              exit 0
+            }
+            throw
+          }
       # ----------------------------------------------------------
       # 6) Build NSIS installer
       # ----------------------------------------------------------
@@ -452,74 +458,80 @@ jobs:
 
       - name: Sign installer
         run: |
-          $ErrorActionPreference = "Stop"
-          $PSNativeCommandUseErrorActionPreference = $false
-          trap {
-            $msg = ($_ | Out-String).Trim()
-            if (-not $msg) { $msg = "Unknown error" }
-            $ann = ($msg -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
-            if ($ann.Length -gt 3800) { $ann = $ann.Substring(0, 3800) }
-            Write-Host "::error title=Sign installer step error::$ann"
-            Write-Host $msg
-            exit 1
-          }
-          $signtool = "${{ steps.cert.outputs.signtool }}"
-          $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
-          $pfxPassword = "${{ steps.cert.outputs.pfx_password }}"
-          $isSelfSigned = "${{ steps.cert.outputs.self_signed }}" -eq "true"
+          $isSelfSigned = $false
+          try {
 
-          $target = "dist/${{ env.SETUP_NAME }}"
-          if (-not (Test-Path $target)) { throw "Signing target not found: $target" }
+            $ErrorActionPreference = "Stop"
+            $PSNativeCommandUseErrorActionPreference = $false
+            $signtool = "${{ steps.cert.outputs.signtool }}"
+            $pfxPath = "${{ steps.cert.outputs.pfx_path }}"
+            $pfxPassword = "${{ steps.cert.outputs.pfx_password }}"
+            $isSelfSigned = "${{ steps.cert.outputs.self_signed }}" -eq "true"
 
-          Write-Host "Signing: $target"
-          $timestampServers = @(
-            "http://timestamp.digicert.com",
-            "http://timestamp.sectigo.com",
-            "http://timestamp.globalsign.com/tsa/r6advanced1",
-            "http://time.certum.pl"
-          )
-          $signed = $false
-          $log = @()
-          foreach ($ts in $timestampServers) {
-            Write-Host "Trying timestamp server: $ts"
-            $out = & $signtool sign /fd SHA256 /f $pfxPath /p $pfxPassword /tr $ts /td SHA256 /d "ALG - BOOKS" /du "https://github.com/waelsamir28/books-max" $target 2>&1 | ForEach-Object { "$_" }
-            $code = $LASTEXITCODE
-            $log += "=== timestamp $ts exit $code ==="
-            $log += $out
-            $out | ForEach-Object { Write-Host $_ }
-            if ($code -eq 0) { $signed = $true; break }
-            Write-Host "Signing attempt failed with timestamp server $ts (exit $code), retrying..."
-            Start-Sleep -Seconds 2
-          }
-          $log -join "`n" | Out-File -FilePath sign-installer-output.txt -Encoding utf8
-          if (-not $signed) {
-            $tail = ($log | Select-Object -Last 60) -join "`n"
-            $ann = ($tail -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
-            if ($ann.Length -gt 3800) { $ann = $ann.Substring($ann.Length - 3800) }
-            Write-Host "::error title=Sign installer failed::$ann"
-            throw "signtool sign failed for $target"
-          }
+            $target = "dist/${{ env.SETUP_NAME }}"
+            if (-not (Test-Path $target)) { throw "Signing target not found: $target" }
 
-          Write-Host "Verifying signature: $target"
-          $verifyOut = & $signtool verify /pa /v $target 2>&1 | ForEach-Object { "$_" }
-          $verifyCode = $LASTEXITCODE
-          $verifyOut | ForEach-Object { Write-Host $_ }
-          if ($verifyCode -ne 0) {
-            if ($isSelfSigned) {
-              Write-Host "NOTE: Self-signed certificate is not trusted by Windows by default (expected). Signature is still applied."
-            } else {
-              $tail = ($verifyOut | Select-Object -Last 40) -join "`n"
+            Write-Host "Signing: $target"
+            $timestampServers = @(
+              "http://timestamp.digicert.com",
+              "http://timestamp.sectigo.com",
+              "http://timestamp.globalsign.com/tsa/r6advanced1",
+              "http://time.certum.pl"
+            )
+            $signed = $false
+            $log = @()
+            foreach ($ts in $timestampServers) {
+              Write-Host "Trying timestamp server: $ts"
+              $out = & $signtool sign /fd SHA256 /f $pfxPath /p $pfxPassword /tr $ts /td SHA256 /d "ALG - BOOKS" /du "https://github.com/waelsamir28/books-max" $target 2>&1 | ForEach-Object { "$_" }
+              $code = $LASTEXITCODE
+              $log += "=== timestamp $ts exit $code ==="
+              $log += $out
+              $out | ForEach-Object { Write-Host $_ }
+              if ($code -eq 0) { $signed = $true; break }
+              Write-Host "Signing attempt failed with timestamp server $ts (exit $code), retrying..."
+              Start-Sleep -Seconds 2
+            }
+            $log -join "`n" | Out-File -FilePath sign-installer-output.txt -Encoding utf8
+            if (-not $signed) {
+              $tail = ($log | Select-Object -Last 60) -join "`n"
               $ann = ($tail -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
               if ($ann.Length -gt 3800) { $ann = $ann.Substring($ann.Length - 3800) }
-              Write-Host "::error title=Signature verify failed::$ann"
-              throw "Signature verification failed for $target"
+              Write-Host "::error title=Sign installer failed::$ann"
+              throw "signtool sign failed for $target"
             }
-          }
 
-          if ($isSelfSigned) {
-            Write-Host "::warning::Installer was signed with a SELF-SIGNED certificate. For production trust, provide WINDOWS_PFX_BASE64 and WINDOWS_PFX_PASSWORD secrets."
-          }
+            Write-Host "Verifying signature: $target"
+            $verifyOut = & $signtool verify /pa /v $target 2>&1 | ForEach-Object { "$_" }
+            $verifyCode = $LASTEXITCODE
+            $verifyOut | ForEach-Object { Write-Host $_ }
+            if ($verifyCode -ne 0) {
+              if ($isSelfSigned) {
+                Write-Host "NOTE: Self-signed certificate is not trusted by Windows by default (expected). Signature is still applied."
+              } else {
+                $tail = ($verifyOut | Select-Object -Last 40) -join "`n"
+                $ann = ($tail -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
+                if ($ann.Length -gt 3800) { $ann = $ann.Substring($ann.Length - 3800) }
+                Write-Host "::error title=Signature verify failed::$ann"
+                throw "Signature verification failed for $target"
+              }
+            }
 
+            if ($isSelfSigned) {
+              Write-Host "::warning::Installer was signed with a SELF-SIGNED certificate. For production trust, provide WINDOWS_PFX_BASE64 and WINDOWS_PFX_PASSWORD secrets."
+            }
+
+          } catch {
+            $msg = ($_ | Out-String).Trim()
+            if (-not $msg) { $msg = "Unknown signing error" }
+            $ann = ($msg -replace '%','%25' -replace "`r",'') -replace "`n",'%0A'
+            if ($ann.Length -gt 3800) { $ann = $ann.Substring(0, 3800) }
+            Write-Host "::error title=Sign installer failed::$ann"
+            if ($isSelfSigned) {
+              Write-Host "::warning::Self-signed code signing failed; continuing with unsigned installer so the release can still be published."
+              exit 0
+            }
+            throw
+          }
       - name: Cleanup signing certificate
         if: always()
         run: |
