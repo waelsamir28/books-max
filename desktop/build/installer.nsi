@@ -93,6 +93,9 @@ Var CreateDesktopShortcut
 Var RunAtStartup
 
 ; -------------------- Pages --------------------
+!define MUI_CUSTOMFUNCTION_GUIINIT myGUIInit
+!define MUI_CUSTOMFUNCTION_UNGUIINIT un.myGUIInit
+
 !insertmacro MUI_PAGE_WELCOME
 
 ; Custom options page (desktop shortcut + run at startup)
@@ -152,11 +155,11 @@ Function ApplyRoundedCorners
   ${EndIf}
 FunctionEnd
 
-Function .onGUIInit
+Function myGUIInit
   Call ApplyRoundedCorners
 FunctionEnd
 
-Function un.onGUIInit
+Function un.myGUIInit
   ; Apply the same rounded corners to uninstaller
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i ${DWMWA_USE_IMMERSIVE_DARK_MODE}, *i 1, i 4)'
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i ${DWMWA_WINDOW_CORNER_PREFERENCE}, *i ${DWMWCP_ROUND}, i 4)'
